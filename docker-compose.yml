@@ -1,0 +1,17 @@
+services:
+  barber-api:
+    build: .
+    container_name: barber-api
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./barber.db:/app/barber.db
+    restart: unless-stopped
+    networks:
+      - barber-net
+
+networks:
+  barber-net:
+    driver: bridge
