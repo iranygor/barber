@@ -22,5 +22,5 @@ def get_db():
 
 
 def create_tables():
-    from app.models import customer, appointment, message_log  # noqa: F401
+    from app.models import customer, appointment, message_log, reminder_tracking  # noqa: F401
     Base.metadata.create_all(bind=engine)

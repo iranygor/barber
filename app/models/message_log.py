@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Enum, Boolean
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Enum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
@@ -25,8 +25,13 @@ class MessageLog(Base):
     __tablename__ = "message_logs"
 
     id = Column(Integer, primary_key=True, index=True)
-    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False)
+    # Modo standalone (SQLite local)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     appointment_id = Column(Integer, ForeignKey("appointments.id"), nullable=True)
+    # Modo integrado (Supabase) — UUIDs do painel Barbeiro
+    supabase_client_id = Column(String(36), nullable=True, index=True)
+    supabase_appointment_id = Column(String(36), nullable=True, index=True)
+    # Campos comuns
     message_type = Column(Enum(MessageType), nullable=False)
     phone = Column(String(20), nullable=False)
     content = Column(Text, nullable=False)

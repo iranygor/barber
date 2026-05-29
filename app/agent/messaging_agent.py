@@ -5,6 +5,7 @@ Responsabilidades:
 - Envio manual (mensagem para um cliente específico)
 - Envio em massa (broadcast para lista de clientes)
 - Disparo imediato de lembrete para um agendamento
+- Suporte a clientes do Supabase (painel Barbeiro) via supabase_client_id
 """
 import logging
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models.customer import Customer
 from app.models.appointment import Appointment
 from app.models.message_log import MessageLog, MessageType, MessageStatus
@@ -85,6 +87,55 @@ class MessagingAgent:
                 "message": f"Erro ao enviar mensagem: {e}",
                 "log_id": log.id,
             }
+
+    async def send_to_supabase_client(
+        self,
+        supabase_client_id: str,
+        content: str,
+        message_type: MessageType = MessageType.manual,
+    ) -> dict:
+        """Envia mensagem para um cliente do Supabase usando seu UUID."""
+        settings = get_settings()
+        if not settings.supabase_enabled:
+            return {"success": False, "message": "Supabase não configurado.", "log_id": None}
+
+        from app.supabase_client import get_supabase
+        supabase = get_supabase()
+
+        response = supabase.table("clients").select("id, name, phone").eq("id", supabase_client_id).single().execute()
+        if not response.data:
+            return {"success": False, "message": f"Cliente Supabase '{supabase_client_id}' não encontrado.", "log_id": None}
+
+        client = response.data
+        phone = client.get("phone", "")
+        name = client.get("name", "Cliente")
+
+        if not phone:
+            return {"success": False, "message": f"Cliente {name} sem telefone cadastrado.", "log_id": None}
+
+        log = MessageLog(
+            supabase_client_id=supabase_client_id,
+            message_type=message_type,
+            phone=phone,
+            content=content,
+            status=MessageStatus.pending,
+        )
+        self.db.add(log)
+        self.db.flush()
+
+        try:
+            await self.whatsapp.send_text(phone, content)
+            log.status = MessageStatus.sent
+            log.sent_at = datetime.now(timezone.utc)
+            self.db.commit()
+            logger.info(f"Mensagem enviada para {name} ({phone})")
+            return {"success": True, "message": f"Mensagem enviada para {name}.", "log_id": log.id}
+        except EvolutionAPIError as e:
+            log.status = MessageStatus.failed
+            log.error_message = str(e)
+            self.db.commit()
+            logger.error(f"Falha ao enviar para {phone}: {e}")
+            return {"success": False, "message": f"Erro ao enviar mensagem: {e}", "log_id": log.id}
 
     async def broadcast(self, customer_ids: list[int], content: str) -> dict:
         """

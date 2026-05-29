@@ -4,7 +4,7 @@ from typing import List
 
 from app.database import get_db
 from app.agent.messaging_agent import MessagingAgent
-from app.models.message_log import MessageLog
+from app.models.message_log import MessageLog, MessageType
 from app.schemas.message import (
     SendMessageRequest,
     BroadcastRequest,
@@ -19,20 +19,38 @@ router = APIRouter(prefix="/messages", tags=["Mensagens"])
 @router.post("/send", response_model=SendMessageResponse, summary="Enviar mensagem para um cliente")
 async def send_message(payload: SendMessageRequest, db: Session = Depends(get_db)):
     agent = MessagingAgent(db)
-    result = await agent.send_to_customer(
-        customer_id=payload.customer_id,
-        content=payload.content,
-        message_type=payload.message_type,
-    )
+    if payload.supabase_client_id:
+        result = await agent.send_to_supabase_client(
+            supabase_client_id=payload.supabase_client_id,
+            content=payload.content,
+            message_type=payload.message_type,
+        )
+    else:
+        result = await agent.send_to_customer(
+            customer_id=payload.customer_id,
+            content=payload.content,
+            message_type=payload.message_type,
+        )
     return result
 
 
 @router.post("/broadcast", summary="Enviar mensagem para múltiplos clientes")
 async def broadcast_message(payload: BroadcastRequest, db: Session = Depends(get_db)):
-    if not payload.customer_ids:
-        raise HTTPException(status_code=400, detail="Informe pelo menos um cliente")
     agent = MessagingAgent(db)
-    return await agent.broadcast(payload.customer_ids, payload.content)
+    if payload.supabase_client_ids:
+        results = {"total": len(payload.supabase_client_ids), "sent": 0, "failed": 0, "details": []}
+        for client_uuid in payload.supabase_client_ids:
+            result = await agent.send_to_supabase_client(
+                supabase_client_id=client_uuid,
+                content=payload.content,
+                message_type=MessageType.promotional,
+            )
+            results["sent" if result["success"] else "failed"] += 1
+            results["details"].append({**result, "supabase_client_id": client_uuid})
+        return results
+    elif payload.customer_ids:
+        return await agent.broadcast(payload.customer_ids, payload.content)
+    raise HTTPException(status_code=400, detail="Informe customer_ids ou supabase_client_ids")
 
 
 @router.post(
